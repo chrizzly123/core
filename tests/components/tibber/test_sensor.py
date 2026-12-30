@@ -73,10 +73,6 @@ async def test_realtime_error_recovery(
     assert state is not None
     assert state.state == "200"
 
-    on_update(LiveMeasurement(device_id="other", power=750))
-    await hass.async_block_till_done()
-    assert hass.states.get(RT_POWER_ENTITY_ID).state == "200"
-
     caplog.clear()
     on_error(TimeoutError("Realtime measurement failed"))
     await hass.async_block_till_done()
@@ -90,6 +86,25 @@ async def test_realtime_error_recovery(
     state = hass.states.get(RT_POWER_ENTITY_ID)
     assert state is not None
     assert state.state == "200"
+
+
+@pytest.mark.usefixtures("recorder_mock", "setup_credentials")
+async def test_realtime_streams_one_meter(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    realtime_home: MagicMock,
+) -> None:
+    """One meter is streamed per home, so another one cannot hide that it is silent."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    subscribe = realtime_home.subscribe_live_measurements.call_args
+    assert subscribe.kwargs["max_devices"] == 1
+
+    subscribe.args[0](LiveMeasurement(device_id="pulse", power=100))
+    subscribe.args[0](LiveMeasurement(device_id="replacement", power=750))
+    await hass.async_block_till_done()
+    assert (state := hass.states.get(RT_POWER_ENTITY_ID)) is not None
+    assert state.state == "750"
 
 
 @pytest.mark.usefixtures("recorder_mock", "setup_credentials")

@@ -676,6 +676,8 @@ async def _async_setup_graphql_sensors(
             await home.subscribe_live_measurements(
                 rt_coordinator.async_set_measurement,
                 on_error=rt_coordinator.async_stream_error,
+                # The home's sensors show one meter.
+                max_devices=1,
             )
 
     async_add_entities(entities)
@@ -1081,7 +1083,6 @@ class TibberRtDataCoordinator(DataUpdateCoordinator[dict[str, Any]]):  # pylint:
         """Initialize the data handler."""
         self._add_sensor_callback = add_sensor_callback
         self._tibber_home = tibber_home
-        self._meter_id: str | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -1131,12 +1132,7 @@ class TibberRtDataCoordinator(DataUpdateCoordinator[dict[str, Any]]):  # pylint:
 
     @callback
     def async_set_measurement(self, measurement: LiveMeasurement) -> None:
-        """Update the home's legacy sensors from one live meter."""
-        if self._meter_id is None:
-            self._meter_id = measurement.device_id
-        if self._meter_id != measurement.device_id:
-            return
-
+        """Update the home's sensors from a measurement of its meter."""
         values = {
             "averagePower": measurement.average_power,
             "power": measurement.power,
@@ -1171,9 +1167,7 @@ class TibberRtDataCoordinator(DataUpdateCoordinator[dict[str, Any]]):  # pylint:
     @callback
     def async_stream_error(self, error: Exception) -> None:
         """Handle live errors while the library reconnects."""
-        if self._meter_id is None and isinstance(
-            error, RealTimeConsumptionDisabledError
-        ):
+        if not self.data and isinstance(error, RealTimeConsumptionDisabledError):
             return
         self.async_set_update_error(error)
 
